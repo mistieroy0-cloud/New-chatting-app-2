@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Friend - Final Fix</title>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    
+    <style>
+        :root { --primary: #075E54; --accent: #25D366; --bg: #f0f2f5; }
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: var(--bg); color: #333; }
+        .hidden { display: none !important; }
+        .screen { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 100; overflow-y: auto; }
+        .header { background: var(--primary); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; font-weight: bold; position: sticky; top: 0; z-index: 1000; }
+        .card { background: white; margin: 15px; padding: 20px; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .btn { border: none; padding: 14px; border-radius: 30px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; font-size: 16px; transition: 0.3s; }
+        .input-box { width: 100%; padding: 12px; margin-top: 10px; border-radius: 10px; border: 1px solid #ddd; box-sizing: border-box; font-size: 16px; }
+        
+        /* User UI */
+        .u-card { display: flex; align-items: center; gap: 15px; padding: 15px; background: white; margin: 10px; border-radius: 12px; border-bottom: 2px solid #eee; }
+        .avatar { width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--accent); object-fit: cover; }
+        
+        /* Calling Screen */
+        #call-ui { position: fixed; inset: 0; background: radial-gradient(circle, #0b141a, #000); color: white; z-index: 10000; display: none; flex-direction: column; align-items: center; justify-content: space-around; }
+        .call-img { width: 180px; height: 180px; border-radius: 50%; border: 4px solid var(--accent); box-shadow: 0 0 30px var(--accent); }
+    </style>
+</head>
+<body>
+
+<div id="scr-auth" class="screen">
+    <div style="text-align: center; margin-top: 60px;">
+        <h1 style="color: var(--primary); font-size: 50px; margin-bottom: 10px;">Friend</h1>
+        <p style="color: #666;">স্মার্ট কলিং ও চ্যাট অ্যাপ</p>
+        <div class="card">
+            <h3 id="auth-title">রেজিস্ট্রেশন করুন</h3>
+            <input type="text" id="reg-name" class="input-box" placeholder="আপনার পুরো নাম">
+            <select id="reg-role" class="input-box">
+                <option value="male">আমি একজন ছেলে</option>
+                <option value="female">আমি একজন মেয়ে</option>
+            </select>
+            <button class="btn" style="background: var(--primary); color: white;" onclick="register()">অ্যাপ শুরু করুন</button>
+            <button onclick="showAdminLogin()" style="background:none; border:none; color:#888; margin-top:25px; cursor:pointer;">অ্যাডমিন কন্ট্রোল</button>
+        </div>
+    </div>
+</div>
+
+<div id="scr-dash" class="screen hidden">
+    <div class="header">
+        <span>Friend Live</span>
+        <span id="my-wallet">₹0.00</span>
+    </div>
+    <div id="wallet-actions" style="padding: 10px;"></div>
+    <div id="user-list" style="padding-bottom: 80px;">
+        </div>
+</div>
+
+<div id="scr-admin" class="screen hidden">
+    <div class="header" style="background: #111;">
+        <span>Admin Master</span>
+        <button onclick="location.reload()" style="background:red; border:none; color:white; padding:5px 10px; border-radius:5px;">Logout</button>
+    </div>
+    <div style="padding: 10px;">
+        <div class="card">
+            <h4>Update Payment QR</h4>
+            <input type="file" onchange="uploadQR(this)" accept="image/*">
+        </div>
+        <div class="card">
+            <h4>Recharge Requests</h4>
+            <div id="adm-recharge-list"></div>
+        </div>
+        <div class="card">
+            <h4>All Users (Control)</h4>
+            <div id="adm-user-list"></div>
+        </div>
+    </div>
+</div>
+
+<div id="call-ui">
+    <div style="text-align:center;">
+        <img id="call-avatar" class="call-img" src="">
+        <h2 id="call-name" style="margin-top: 20px;">Username</h2>
+        <div id="call-status" style="color:var(--accent); font-size: 18px;">Calling...</div>
+        <h1 id="call-timer" class="hidden" style="font-size: 45px;">00:00</h1>
+    </div>
+    <div style="display:flex; gap:60px;">
+        <button id="ans-btn" class="btn" style="background:var(--accent); width:80px; height:80px; border-radius:50%; font-size: 30px;" onclick="acceptIncomingCall()">📞</button>
+        <button class="btn" style="background:#ff3b30; width:80px; height:80px; border-radius:50%; font-size: 30px;" onclick="endCall()">✖</button>
+    </div>
+    <audio id="remote-audio" autoplay></audio>
+</div>
+
+<script>
+    // --- ফায়ারবেস কনফিগারেশন ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+        databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+        projectId: "sasta-bazaar-5a1f6"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let myId, myData, targetId, callInterval, seconds = 0;
+
+    // --- অথেনটিকেশন ও ডিভাইস লক ---
+    function register() {
+        const nameInput = document.getElementById('reg-name').value.trim();
+        const role = document.getElementById('reg-role').value;
+        if(!nameInput) return alert("দয়া করে নাম লিখুন");
+
+        myId = nameInput.toLowerCase().replace(/\s+/g, '_');
+        const deviceID = navigator.userAgent + "_" + screen.width; // ইউনিক ডিভাইস আইডি
+
+        db.ref('users/' + myId).once('value', snapshot => {
+            const user = snapshot.val();
+            
+            // ডিভাইস লক লজিক
+            if(user && user.deviceID !== deviceID) {
+                alert("এই আইডিটি অন্য ফোনে রেজিস্টার্ড! আপনি আপনার ফোনে নতুন নাম দিয়ে ট্রাই করুন।");
+                return;
+            }
+
+            if(!user) {
+                // নতুন ইউজার
+                const pic = `https://avatar.iran.liara.run/public/${role==='male'?'boy':'girl'}?id=${Math.floor(Math.random()*100)}`;
+                const welcomeBal = (role === 'male') ? 6.00 : 0.00;
+                db.ref('users/' + myId).set({
+                    name: nameInput,
+                    role: role,
+                    wallet: welcomeBal,
+                    pic: pic,
+                    deviceID: deviceID,
+                    status: 'online'
+                });
+            } else {
+                db.ref('users/' + myId).update({ status: 'online' });
+            }
+
+            localStorage.setItem('friend_uid', myId);
+            initApp();
+        });
+    }
+
+    function initApp() {
+        myId = localStorage.getItem('friend_uid');
+        if(!myId) return;
+
+        document.getElementById('scr-auth').classList.add('hidden');
+        document.getElementById('scr-dash').classList.remove('hidden');
+
+        // ওয়ালেট ও ডাটা লিসেনার
+        db.ref('users/' + myId).on('value', s => {
+            myData = s.val();
+            if(!myData) { location.reload(); return; }
+            document.getElementById('my-wallet').innerText = "₹" + myData.wallet.toFixed(2);
+            renderDashboardUI();
+        });
+
+        // ইনকামিং কল চেক
+        db.ref('calls/' + myId).on('value', s => {
+            const call = s.val();
+            if(call && call.status === 'ringing') {
+                document.getElementById('call-ui').style.display = 'flex';
+                document.getElementById('call-name').innerText = call.fromName;
+                document.getElementById('call-avatar').src = call.fromPic;
+                document.getElementById('ans-btn').classList.remove('hidden');
+            } else if(!call) {
+                document.getElementById('call-ui').style.display = 'none';
+            }
+        });
+
+        fetchUserList();
+    }
+
+    // --- ভয়েস কল ও অটো বিলিং ---
+    async function startCall(tid, tname, tpic) {
+        if(myData.wallet < 3) return alert("ব্যালেন্স নেই! রিচার্জ করুন।");
+        targetId = tid;
+        
+        try {
+            await navigator.mediaDevices.getUserMedia({ audio: true });
+            db.ref('calls/' + tid).set({
+                from: myId,
+                fromName: myData.name,
+                fromPic: myData.pic,
+                status: 'ringing'
+            });
+            document.getElementById('call-ui').style.display = 'flex';
+            document.getElementById('call-name').innerText = tname;
+            document.getElementById('call-avatar').src = tpic;
+            document.getElementById('ans-btn').classList.add('hidden');
+        } catch(e) { alert("মাইক্রোফোন পারমিশন প্রয়োজন!"); }
+    }
+
+    async function acceptIncomingCall() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            document.getElementById('remote-audio').srcObject = stream;
+            db.ref('calls/' + myId).update({ status: 'connected' });
+            startAIProcessing();
+        } catch(e) { alert("কল কানেক্ট করা যাচ্ছে না।"); }
+    }
+
+    function startAIProcessing() {
+        document.getElementById('call-status').innerText = "লাইভ কথা হচ্ছে...";
+        document.getElementById('call-timer').classList.remove('hidden');
+        document.getElementById('ans-btn').classList.add('hidden');
+
+        callInterval = setInterval(() => {
+            seconds++;
+            document.getElementById('call-timer').innerText = new Date(seconds * 1000).toISOString().substr(14, 5);
+
+            // অটোমেটিক টাকা কাটার লজিক (প্রতি ১ মিনিট)
+            if(seconds % 60 === 0) {
+                const callRef = db.ref('calls/' + (myData.role === 'female' ? myId : targetId));
+                callRef.once('value', s => {
+                    const info = s.val();
+                    const boyId = (myData.role === 'male') ? myId : info.from;
+                    const girlId = (myData.role === 'female') ? myId : targetId;
+
+                    // ছেলের ৩ টাকা কাটবে
+                    db.ref('users/' + boyId + '/wallet').transaction(bal => {
+                        if(bal < 3) { endCall(); return bal; }
+                        return bal - 3;
+                    });
+                    // মেয়ের ৫০ পয়সা বাড়বে
+                    db.ref('users/' + girlId + '/wallet').transaction(bal => (bal || 0) + 0.50);
+                });
+            }
+        }, 1000);
+    }
+
+    function endCall() {
+        clearInterval(callInterval);
+        db.ref('calls/' + myId).remove();
+        if(targetId) db.ref('calls/' + targetId).remove();
+        location.reload();
+    }
+
+    // --- ড্যাশবোর্ড ও অ্যাডমিন প্যানেল ---
+    function fetchUserList() {
+        db.ref('users').on('value', s => {
+            const list = document.getElementById('user-list');
+            list.innerHTML = "";
+            s.forEach(child => {
+                const u = child.val();
+                if(child.key !== myId && u.role !== myData.role) {
+                    list.innerHTML += `
+                        <div class="u-card" onclick="startCall('${child.key}', '${u.name}', '${u.pic}')">
+                            <img src="${u.pic}" class="avatar">
+                            <div style="flex:1">
+                                <b>${u.name}</b><br>
+                                <small style="color:${u.status==='online'?'green':'#999'}">● ${u.status}</small>
+                            </div>
+                            <button style="background:var(--primary); color:white; border:none; padding:8px 15px; border-radius:10px;">Call</button>
+                        </div>`;
+                }
+            });
+        });
+    }
+
+    function renderDashboardUI() {
+        const area = document.getElementById('wallet-actions');
+        if(myData.role === 'male') {
+            area.innerHTML = `<button class="btn" style="background:var(--accent); color:white;" onclick="openRecharge()">RECHARGE (মিনিমাম ₹৫০)</button>`;
+        } else {
+            area.innerHTML = `<button class="btn" style="background:orange; color:white;" onclick="withdraw()">WITHDRAW (আয় তুলুন)</button>`;
+        }
+    }
+
+    function openRecharge() {
+        const amt = prompt("কত টাকা রিচার্জ করবেন? (মিনিমাম ৫০)");
+        if(amt < 50) return alert("৫০ টাকার নিচে রিচার্জ হবে না।");
+        alert("কিউআর কোড স্ক্যান করে পেমেন্ট করুন। (অ্যাডমিন আপনার ওয়ালেট আপডেট করে দিবে)");
+        db.ref('admin_requests/recharge').push({ uid: myId, name: myData.name, amount: amt, time: Date.now() });
+    }
+
+    function showAdminLogin() {
+        if(prompt("অ্যাডমিন পাসওয়ার্ড:") === "787648255") {
+            document.getElementById('scr-auth').classList.add('hidden');
+            document.getElementById('scr-admin').classList.remove('hidden');
+            loadAdminData();
+        }
+    }
+
+    function loadAdminData() {
+        db.ref('users').on('value', s => {
+            const area = document.getElementById('adm-user-list');
+            area.innerHTML = "";
+            s.forEach(u => {
+                area.innerHTML += `<div style="display:flex; justify-content:space-between; padding:10px; border-bottom:1px solid #eee;">
+                    <span>${u.val().name} (₹${u.val().wallet})</span>
+                    <button onclick="db.ref('users/${u.key}').remove()" style="color:red; border:none; background:none;">Delete</button>
+                </div>`;
+            });
+        });
+    }
+
+    // অটো লগইন চেক
+    if(localStorage.getItem('friend_uid')) {
+        initApp();
+    }
+</script>
+</body>
+</html>
